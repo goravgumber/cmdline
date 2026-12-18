@@ -1,41 +1,49 @@
 # cmdline
 
-A command-driven AI operations workspace built with **Next.js**, **Express**, **TypeScript**, and **MongoDB**. It converts natural-language prompts into structured multi-step tool executions with live streaming, confidence scoring, and an offline-first response cache.
+A command-driven AI operations workspace built with **Next.js**, **Express**, **TypeScript**, and **MongoDB**. It converts single and multi-clause natural-language prompts into structured tool executions with live streaming, a 5-stage visual pipeline trace, persistent multi-tab sessions, and an offline-first response cache.
 
-> **Prototype Note:** `cmdline` is an active engineering prototype. It currently integrates Weather, GitHub, News, and Web Search tools to demonstrate the multi-agent orchestration and offline caching architecture. At scale, the same tool-registry contract can be extended to internal microservices, cloud CLIs, and broader web indexing.
+**Live Workspace:** [https://cmdline-goravgumber.vercel.app](https://cmdline-goravgumber.vercel.app)
+
+> **Prototype Note:** `cmdline` is an active engineering prototype. It currently integrates GitHub, Weather (OpenWeather / Open-Meteo), News (NewsAPI / Hacker News), and Web Search (DuckDuckGo + Wikipedia fallback) to demonstrate multi-agent orchestration and offline caching. At scale, the same tool-registry contract can be extended to internal microservices, cloud CLIs, and broader web indexing.
 
 ![cmdline workspace](docs/screenshots/workspace.png)
 
-## Multi-Agent Task Flow
+## Key Capabilities
 
-Every command moves through a deterministic state machine before reaching the terminal:
+- **Visual 5-Stage Pipeline Trace**: The default Inspector panel traces every command through `Cache Lookup -> Planner Agent -> Executor Agent -> Verifier Agent -> Session & Cache Store`, with inline stage breadcrumbs directly in the terminal.
+- **Multi-Clause Execution**: Splits compound prompts (joined with `and`, `&`, `then`, or `;`) into parallel tool steps.
+- **Three-Tier Offline Cache**: Combines a browser `localStorage` cache (L0), an in-memory LRU cache (L1), and persistent MongoDB storage (L2) so repeated queries return in ~0 ms without outbound requests.
+- **Persistent Multi-Tab Sessions**: Saves open tabs, per-tab scrollback ring buffers, command history, and offline mode across page refreshes.
+- **Interactive Slash Menu & Palette**: Typing `/` opens a keyboard-navigable command menu (`↑`/`↓`, `Tab`, `Enter`, `Esc`); `Ctrl+K` opens the Command Palette.
+
+## Multi-Agent Task Flow
 
 | Stage | Component | Input | Output / Transition | Failure / Fallback Behavior |
 | :--- | :--- | :--- | :--- | :--- |
 | 1. Validation | `RunTaskRequestSchema` | Raw prompt & flags | Validated payload (`useCache`, `offlineOnly`, `parallel`) | Returns HTTP `400` with field errors |
-| 2. Cache Lookup | `OfflineCacheService` | Normalized prompt key | **Hit:** Returns stored record from L1 (LRU) or L2 (MongoDB) in ~0 ms | **Miss:** Proceeds to Offline Guard |
+| 2. Cache Lookup | `sessionStore` + `OfflineCacheService` | Normalized prompt key | **Hit:** Returns stored record from L0/L1/L2 in ~0 ms | **Miss:** Proceeds to Offline Guard |
 | 3. Offline Guard | `orchestrator.ts` | `offlineOnly` flag | Allows live execution when `offlineOnly` is `false` | Returns HTTP `503` if `offlineOnly: true` on a cache miss |
-| 4. Planning | `planner.ts` | User prompt | `ExecutionPlan` with 1–3 typed tool steps (Zod-validated) | Falls back to deterministic intent routing if no LLM key is set |
-| 5. Execution | `executor.ts` | `ExecutionPlan.steps` | `StepResult[]` with per-step latency and retry metadata | Retries each failed step once before marking `failed` |
+| 4. Planning | `planner.ts` | User prompt | `ExecutionPlan` with 1–4 typed tool steps (Zod-validated) | Splits compound clauses via deterministic intent router if no LLM key is set |
+| 5. Execution | `executor.ts` | `ExecutionPlan.steps` | `StepResult[]` with per-step latency and retry metadata | Retries each failed step once; `web_search` falls back to Wikipedia on empty DuckDuckGo responses |
 | 6. Verification | `verifier.ts` | `StepResult[]` | Confidence score (`0–100`), grade (`A–F`), and final summary | Deducts points for retries or partial step failures |
-| 7. Persistence | `TaskRun` + `CacheEntry` | Completed `TaskExecutionRecord` | Saves to MongoDB (or in-memory store) and warms L1/L2 cache | Streams `completed` event over SSE to the UI |
+| 7. Persistence | `TaskRun` + `CacheEntry` + `sessionStore` | Completed `TaskExecutionRecord` | Saves to MongoDB (or in-memory store), warms L0/L1/L2 cache, and updates tab scrollback | Streams `completed` event over SSE to the UI |
 
 ## Interactive Reference
 
 <details>
-<summary><strong>Built-in Terminal Slash Commands & Shortcuts</strong></summary>
+<summary><strong>Built-in Slash Commands & Keyboard Shortcuts</strong></summary>
 
 | Command / Key | Action |
 | :--- | :--- |
+| `/` | Open inline slash-command autocomplete menu (`↑`/`↓`, `Tab`, `Enter`, `Esc`) |
 | `/help` | List all available slash commands in the terminal |
 | `/offline on` \| `/offline off` | Toggle offline-only mode (serves only cached prompts) |
-| `/cache stats` | Display L1 memory and L2 persistent cache entry counts |
-| `/cache clear` | Clear both in-memory and MongoDB caches |
-| `/history` | Print recent command executions in the transcript |
+| `/cache stats` | Display browser, memory, and persistent cache entry counts |
+| `/cache clear` | Clear browser, in-memory, and MongoDB caches |
+| `/history` | Print recent command executions in the active tab |
 | `/export` | Download the active execution report as a Markdown file |
-| `/clear` or `Ctrl+L` | Clear the terminal transcript |
+| `/clear` or `Ctrl+L` | Clear the active tab scrollback |
 | `Ctrl+K` / `Cmd+K` | Open the Command Palette |
-| `Tab` | Autocomplete slash commands |
 
 </details>
 
