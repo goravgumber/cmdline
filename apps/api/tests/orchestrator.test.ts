@@ -84,4 +84,22 @@ describe("cmdline API and offline cache", () => {
     expect(res.body.entries).toHaveLength(1);
     expect(res.body.entries[0].normalizedKey).toBe("check weather in jaipur");
   });
+
+  it("plans multiple steps for compound prompts with 'and'", async () => {
+    const spy = vi.spyOn(registry, "executeTool").mockImplementation(async (tool) => {
+      if (tool === "weather") {
+        return { city: "Jaipur", temperatureC: 21, condition: "Clear", humidity: 33, windSpeedKmh: 9 };
+      }
+      return { heading: "Prime Minister of India", abstract: "Head of government of India.", url: "https://en.wikipedia.org/wiki/Prime_Minister_of_India", relatedTopics: [] };
+    });
+
+    const res = await request(app)
+      .post("/api/tasks")
+      .send({ prompt: "tell me about today weather and who is the prime minister of india" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.stepResults).toHaveLength(2);
+    expect(res.body.stepResults.map((s: { tool: string }) => s.tool)).toEqual(["weather", "web_search"]);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
 });
