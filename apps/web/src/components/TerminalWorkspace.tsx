@@ -38,15 +38,15 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { PipelineTrace } from "@/components/PipelineTrace";
 import { RichOutput } from "@/components/RichOutput";
 
-const SLASH_COMMANDS = [
-  "/help",
-  "/offline on",
-  "/offline off",
-  "/cache stats",
-  "/cache clear",
-  "/history",
-  "/export",
-  "/clear",
+const SLASH_COMMAND_ITEMS = [
+  { cmd: "/help", desc: "Show available commands and shortcuts" },
+  { cmd: "/offline on", desc: "Enable offline-only cache mode" },
+  { cmd: "/offline off", desc: "Allow live tool execution" },
+  { cmd: "/cache stats", desc: "Inspect browser, memory, and DB cache counts" },
+  { cmd: "/cache clear", desc: "Clear all cached responses" },
+  { cmd: "/history", desc: "List recent commands in this tab" },
+  { cmd: "/export", desc: "Download active execution as Markdown" },
+  { cmd: "/clear", desc: "Clear current tab scrollback" },
 ];
 
 function buildMarkdownExport(record: TaskExecutionRecord): string {
@@ -71,9 +71,19 @@ export function TerminalWorkspace() {
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<"trace" | "cache">("trace");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [slashIdx, setSlashIdx] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const slashMatches =
+    prompt.startsWith("/") && !slashDismissed
+      ? SLASH_COMMAND_ITEMS.filter((item) =>
+          item.cmd.toLowerCase().includes(prompt.trim().toLowerCase())
+        )
+      : [];
+  const slashMenuOpen = slashMatches.length > 0;
 
   const activeTab = session.tabs[session.activeTabIndex] ?? session.tabs[0];
   const transcript = activeTab.scrollback;
@@ -313,13 +323,47 @@ export function TerminalWorkspace() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (slashMenuOpen) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSlashIdx((prev) => (prev + 1) % slashMatches.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSlashIdx((prev) => (prev - 1 + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const picked = slashMatches[slashIdx] ?? slashMatches[0];
+        if (picked) {
+          setPrompt(picked.cmd);
+          setSlashIdx(0);
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlashDismissed(true);
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const exact = slashMatches.find(
+          (m) => m.cmd.toLowerCase() === prompt.trim().toLowerCase()
+        );
+        const picked = exact ?? slashMatches[slashIdx] ?? slashMatches[0];
+        if (picked) {
+          executePrompt(picked.cmd);
+        }
+        return;
+      }
+    }
+
     if (e.key === "Enter") {
       e.preventDefault();
       executePrompt(prompt);
-    } else if (e.key === "Tab" && prompt.startsWith("/")) {
-      e.preventDefault();
-      const match = SLASH_COMMANDS.find((c) => c.startsWith(prompt.toLowerCase()));
-      if (match) setPrompt(match);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (cmdHistory.length === 0) return;
@@ -619,8 +663,47 @@ export function TerminalWorkspace() {
           </div>
 
           {/* Bottom Sticky Prompt */}
-          <div className="shrink-0 border-t border-[#221e1b] bg-[#0e0d0c] px-5 py-3 md:px-8">
-            <div className="mx-auto max-w-5xl space-y-2">
+          <div className="relative shrink-0 border-t border-[#221e1b] bg-[#0e0d0c] px-5 py-3 md:px-8">
+            <div className="relative mx-auto max-w-5xl space-y-2">
+              {slashMenuOpen && (
+                <div className="absolute bottom-full left-0 right-0 z-30 mb-3 overflow-hidden rounded-lg border border-[#2a2521] bg-[#141210] shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-[#221e1b] px-3 py-1.5 font-mono text-[10px] text-[#7c736b]">
+                    <span>SLASH COMMANDS</span>
+                    <span>↑↓ navigate · Tab complete · Enter run · Esc close</span>
+                  </div>
+                  <div className="max-h-60 divide-y divide-[#1d1a17] overflow-auto">
+                    {slashMatches.map((item, idx) => {
+                      const active = idx === slashIdx;
+                      return (
+                        <button
+                          key={item.cmd}
+                          type="button"
+                          onMouseEnter={() => setSlashIdx(idx)}
+                          onClick={() => executePrompt(item.cmd)}
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left font-mono text-xs transition ${
+                            active
+                              ? "bg-[#1d1916] text-[#f3eee8]"
+                              : "text-[#cfc7be] hover:bg-[#191613]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className={active ? "text-[#f09a7e]" : "text-[#d9a659]"}>
+                              {item.cmd}
+                            </span>
+                            <span className="text-[11px] text-[#8d847b]">{item.desc}</span>
+                          </div>
+                          {active && (
+                            <span className="rounded border border-[#f09a7e]/40 bg-[#f09a7e]/10 px-1.5 py-0.5 text-[10px] text-[#f09a7e]">
+                              enter
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#696059]">
                 <span>try:</span>
                 {[
@@ -647,7 +730,11 @@ export function TerminalWorkspace() {
                   ref={inputRef}
                   type="text"
                   value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
+                  onChange={(e) => {
+                    setPrompt(e.target.value);
+                    setSlashIdx(0);
+                    setSlashDismissed(false);
+                  }}
                   onKeyDown={handleKeyDown}
                   placeholder="Type a command or /help (Tab to autocomplete, Ctrl+K for palette)..."
                   className="flex-1 bg-transparent text-[#f3eee8] placeholder-[#5c544d] focus:outline-none"
