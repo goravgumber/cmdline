@@ -9,49 +9,58 @@ export interface PlanOutput {
 }
 
 function buildFallbackPlan(prompt: string): ExecutionPlan {
-  const lower = prompt.toLowerCase();
+  const clauses = prompt
+    .split(/\s+(?:and|&|then)\s+|;\s*/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
   const steps: ExecutionPlan["steps"] = [];
 
-  if (lower.includes("weather") || lower.includes("temperature") || lower.includes("forecast")) {
-    const cityMatch = prompt.match(/(?:in|for|at)\s+([a-zA-Z\s]{2,30})/i);
-    steps.push({
-      id: "step-1",
-      tool: "weather",
-      description: "Fetch current weather conditions",
-      params: { city: cityMatch?.[1]?.trim() || "Delhi" },
-    });
-  }
+  for (const clause of clauses.length > 0 ? clauses : [prompt]) {
+    const lower = clause.toLowerCase();
 
-  if (lower.includes("github") || lower.includes("repo") || lower.includes("repository")) {
+    if (lower.includes("weather") || lower.includes("temperature") || lower.includes("forecast")) {
+      const cityMatch = clause.match(/(?:in|for|at)\s+([a-zA-Z\s]{2,30})/i);
+      steps.push({
+        id: `step-${steps.length + 1}`,
+        tool: "weather",
+        description: "Fetch current weather conditions",
+        params: { city: cityMatch?.[1]?.trim() || "Jaipur" },
+      });
+      continue;
+    }
+
+    if (lower.includes("github") || lower.includes("repo") || lower.includes("repository")) {
+      steps.push({
+        id: `step-${steps.length + 1}`,
+        tool: "github",
+        description: "Search GitHub repositories",
+        params: { query: clause.replace(/github|repos?|search|find/gi, "").trim() || "typescript", limit: 5 },
+      });
+      continue;
+    }
+
+    if (lower.includes("news") || lower.includes("headlines") || lower.includes("latest")) {
+      steps.push({
+        id: `step-${steps.length + 1}`,
+        tool: "news",
+        description: "Fetch recent news articles",
+        params: { query: clause.replace(/news|headlines|latest/gi, "").trim() || "software engineering", limit: 5 },
+      });
+      continue;
+    }
+
     steps.push({
       id: `step-${steps.length + 1}`,
-      tool: "github",
-      description: "Search GitHub repositories",
-      params: { query: prompt.replace(/github|repos?|search|find/gi, "").trim() || "typescript", limit: 5 },
-    });
-  }
-
-  if (lower.includes("news") || lower.includes("headlines") || lower.includes("latest")) {
-    steps.push({
-      id: `step-${steps.length + 1}`,
-      tool: "news",
-      description: "Fetch recent news articles",
-      params: { query: prompt.replace(/news|headlines|latest/gi, "").trim() || "software engineering", limit: 5 },
-    });
-  }
-
-  if (steps.length === 0) {
-    steps.push({
-      id: "step-1",
       tool: "web_search",
       description: "Look up answer on the web",
-      params: { query: prompt },
+      params: { query: clause },
     });
   }
 
   return {
     intent: prompt.slice(0, 120),
-    steps,
+    steps: steps.slice(0, 4),
   };
 }
 

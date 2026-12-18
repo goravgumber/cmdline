@@ -43,47 +43,56 @@ export function clearServerlessCache() {
 }
 
 function buildPlan(prompt: string): ExecutionPlan {
-  const lower = prompt.toLowerCase();
+  const clauses = prompt
+    .split(/\s+(?:and|&|then)\s+|;\s*/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
   const steps: ExecutionPlan["steps"] = [];
 
-  if (lower.includes("weather") || lower.includes("temperature") || lower.includes("forecast")) {
-    const cityMatch = prompt.match(/(?:in|for|at)\s+([a-zA-Z\s]{2,30})/i);
-    steps.push({
-      id: "step-1",
-      tool: "weather",
-      description: "Fetch current weather conditions",
-      params: { city: cityMatch?.[1]?.trim() || "Jaipur" },
-    });
-  }
+  for (const clause of clauses.length > 0 ? clauses : [prompt]) {
+    const lower = clause.toLowerCase();
 
-  if (lower.includes("github") || lower.includes("repo") || lower.includes("repository")) {
+    if (lower.includes("weather") || lower.includes("temperature") || lower.includes("forecast")) {
+      const cityMatch = clause.match(/(?:in|for|at)\s+([a-zA-Z\s]{2,30})/i);
+      steps.push({
+        id: `step-${steps.length + 1}`,
+        tool: "weather",
+        description: "Fetch current weather conditions",
+        params: { city: cityMatch?.[1]?.trim() || "Jaipur" },
+      });
+      continue;
+    }
+
+    if (lower.includes("github") || lower.includes("repo") || lower.includes("repository")) {
+      steps.push({
+        id: `step-${steps.length + 1}`,
+        tool: "github",
+        description: "Search GitHub repositories",
+        params: { query: clause.replace(/github|repos?|search|find/gi, "").trim() || "typescript", limit: 5 },
+      });
+      continue;
+    }
+
+    if (lower.includes("news") || lower.includes("headlines") || lower.includes("latest")) {
+      steps.push({
+        id: `step-${steps.length + 1}`,
+        tool: "news",
+        description: "Fetch recent news articles",
+        params: { query: clause.replace(/news|headlines|latest/gi, "").trim() || "typescript", limit: 5 },
+      });
+      continue;
+    }
+
     steps.push({
       id: `step-${steps.length + 1}`,
-      tool: "github",
-      description: "Search GitHub repositories",
-      params: { query: prompt.replace(/github|repos?|search|find/gi, "").trim() || "typescript", limit: 5 },
-    });
-  }
-
-  if (lower.includes("news") || lower.includes("headlines") || lower.includes("latest")) {
-    steps.push({
-      id: `step-${steps.length + 1}`,
-      tool: "news",
-      description: "Fetch recent news articles",
-      params: { query: prompt.replace(/news|headlines|latest/gi, "").trim() || "typescript", limit: 5 },
-    });
-  }
-
-  if (steps.length === 0) {
-    steps.push({
-      id: "step-1",
       tool: "web_search",
       description: "Look up answer on the web",
-      params: { query: prompt },
+      params: { query: clause },
     });
   }
 
-  return { intent: prompt.slice(0, 120), steps };
+  return { intent: prompt.slice(0, 120), steps: steps.slice(0, 4) };
 }
 
 async function runTool(tool: ExecutionPlan["steps"][number]["tool"], params: Record<string, unknown>) {
@@ -136,9 +145,40 @@ async function runTool(tool: ExecutionPlan["steps"][number]["tool"], params: Rec
   const q = String(params.query ?? "");
   const res = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, { signal: AbortSignal.timeout(8000) });
   const data = (await res.json()) as { Heading?: string; AbstractText?: string; AbstractURL?: string; RelatedTopics?: Array<{ Text?: string; FirstURL?: string }> };
+
+  if (data.AbstractText) {
+    return {
+      heading: data.Heading || q,
+      abstract: data.AbstractText,
+      url: data.AbstractURL || `https://duckduckgo.com/?q=${encodeURIComponent(q)}`,
+      relatedTopics: (data.RelatedTopics ?? []).filter((t) => t.Text && t.FirstURL).slice(0, 4).map((t) => ({ text: t.Text!, url: t.FirstURL! })),
+    };
+  }
+
+  const cleaned = q.replace(/^(who is|what is|tell me about|explain|define)\s+/i, "").trim() || q;
+  const wikiRes = await fetch(
+    `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleaned)}&srlimit=3&format=json&origin=*`,
+    { headers: { "User-Agent": "cmdline" }, signal: AbortSignal.timeout(8000) }
+  );
+  if (wikiRes.ok) {
+    const wiki = (await wikiRes.json()) as { query?: { search?: Array<{ title: string; snippet: string }> } };
+    const hits = wiki.query?.search ?? [];
+    if (hits.length > 0) {
+      const top = hits[0].title;
+      const sumRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(top.replace(/ /g, "_"))}`, { signal: AbortSignal.timeout(8000) });
+      const sum = sumRes.ok ? ((await sumRes.json()) as { extract?: string; content_urls?: { desktop?: { page?: string } } }) : null;
+      return {
+        heading: top,
+        abstract: sum?.extract || hits[0].snippet.replace(/<[^>]+>/g, ""),
+        url: sum?.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(top.replace(/ /g, "_"))}`,
+        relatedTopics: hits.slice(1).map((h) => ({ text: h.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g, "_"))}` })),
+      };
+    }
+  }
+
   return {
     heading: data.Heading || q,
-    abstract: data.AbstractText || "No instant summary available; see related links.",
+    abstract: "No instant summary available; see related links.",
     url: data.AbstractURL || `https://duckduckgo.com/?q=${encodeURIComponent(q)}`,
     relatedTopics: (data.RelatedTopics ?? []).filter((t) => t.Text && t.FirstURL).slice(0, 4).map((t) => ({ text: t.Text!, url: t.FirstURL! })),
   };
