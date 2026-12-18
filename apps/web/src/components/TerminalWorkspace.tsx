@@ -35,6 +35,7 @@ import {
   type TranscriptItem,
 } from "@/lib/sessionStore";
 import { CommandPalette } from "@/components/CommandPalette";
+import { PipelineTrace } from "@/components/PipelineTrace";
 import { RichOutput } from "@/components/RichOutput";
 
 const SLASH_COMMANDS = [
@@ -67,7 +68,7 @@ export function TerminalWorkspace() {
   const [cacheEntries, setCacheEntries] = useState<CachedEntrySummary[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<"trace" | "cache">("trace");
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -561,10 +562,15 @@ export function TerminalWorkspace() {
                   </div>
 
                   <div className="font-mono text-[11px] text-[#7c736b]">
-                    {r.verification.summary} · confidence{" "}
-                    <span className="text-[#cfc7be]">
-                      {r.verification.confidenceScore}% ({r.verification.grade})
-                    </span>
+                    {r.cache.hit ? (
+                      <>
+                        stages: <span className="text-[#f09a7e]">cache:hit ({r.cache.tier})</span> → verifier ({r.verification.confidenceScore}% {r.verification.grade})
+                      </>
+                    ) : (
+                      <>
+                        stages: cache:miss → planner ({r.plan.steps.length} step{r.plan.steps.length > 1 ? "s" : ""}) → executor ({r.stepResults.map((s) => `${s.tool} ${s.durationMs}ms`).join(", ")}) → verifier ({r.verification.confidenceScore}% {r.verification.grade})
+                      </>
+                    )}
                   </div>
 
                   <RichOutput record={r} rawMode={isRaw} />
@@ -716,23 +722,9 @@ export function TerminalWorkspace() {
 
                     <div className="space-y-2">
                       <div className="text-[11px] uppercase tracking-wider text-[#7c736b]">
-                        Step Breakdown
+                        Pipeline Stages
                       </div>
-                      {selectedRun.stepResults.map((step) => (
-                        <div
-                          key={step.stepId}
-                          className="rounded border border-[#24201c] bg-[#141210] p-2.5"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-[#e9e3dc]">{step.tool}</span>
-                            <span className="text-[#7c736b]">{step.durationMs} ms</span>
-                          </div>
-                          <div className="mt-1 text-[11px] text-[#9b9288]">
-                            status: {step.status}
-                            {step.retried ? " (retried)" : ""}
-                          </div>
-                        </div>
-                      ))}
+                      <PipelineTrace record={selectedRun} />
                     </div>
 
                     <button
