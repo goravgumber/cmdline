@@ -13,6 +13,13 @@ export interface HealthResponse {
   timestamp: string;
 }
 
+export interface CachedEntrySummary {
+  normalizedKey: string;
+  prompt: string;
+  hitCount: number;
+  createdAt: string;
+}
+
 export async function fetchHealth(): Promise<HealthResponse> {
   const res = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
   if (!res.ok) {
@@ -28,6 +35,15 @@ export async function fetchHistory(limit = 20): Promise<TaskExecutionRecord[]> {
   }
   const data = (await res.json()) as { items: TaskExecutionRecord[] };
   return data.items;
+}
+
+export async function fetchCacheEntries(limit = 20): Promise<CachedEntrySummary[]> {
+  const res = await fetch(`${API_BASE}/api/cache/entries?limit=${limit}`, { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(`Cache entries fetch failed (${res.status})`);
+  }
+  const data = (await res.json()) as { entries: CachedEntrySummary[] };
+  return data.entries;
 }
 
 export async function clearRemoteCache(): Promise<void> {
