@@ -59,18 +59,25 @@ export async function runWebSearchTool(params: Record<string, unknown>): Promise
     throw new Error("Search query is empty");
   }
 
-  const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
-  const res = await fetch(ddgUrl, { signal: AbortSignal.timeout(8000) });
-  if (!res.ok) {
-    throw new Error(`Web search returned ${res.status}`);
-  }
-
-  const data = (await res.json()) as {
+  let data: {
     Heading?: string;
     AbstractText?: string;
     AbstractURL?: string;
     RelatedTopics?: Array<{ Text?: string; FirstURL?: string }>;
-  };
+  } = {};
+
+  try {
+    const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
+    const res = await fetch(ddgUrl, { signal: AbortSignal.timeout(6000) });
+    if (res.ok) {
+      const text = await res.text();
+      if (text.trim()) {
+        data = JSON.parse(text);
+      }
+    }
+  } catch {
+    // DuckDuckGo may return empty 202 or timeout from cloud IPs; fall through to Wikipedia.
+  }
 
   if (data.AbstractText) {
     const relatedTopics = (data.RelatedTopics ?? [])

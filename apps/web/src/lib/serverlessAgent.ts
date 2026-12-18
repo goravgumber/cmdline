@@ -143,8 +143,27 @@ async function runTool(tool: ExecutionPlan["steps"][number]["tool"], params: Rec
   }
 
   const q = String(params.query ?? "");
-  const res = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, { signal: AbortSignal.timeout(8000) });
-  const data = (await res.json()) as { Heading?: string; AbstractText?: string; AbstractURL?: string; RelatedTopics?: Array<{ Text?: string; FirstURL?: string }> };
+  let data: {
+    Heading?: string;
+    AbstractText?: string;
+    AbstractURL?: string;
+    RelatedTopics?: Array<{ Text?: string; FirstURL?: string }>;
+  } = {};
+
+  try {
+    const res = await fetch(
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (res.ok) {
+      const text = await res.text();
+      if (text.trim()) {
+        data = JSON.parse(text);
+      }
+    }
+  } catch {
+    // DuckDuckGo may return empty 202 from cloud IPs; fall through to Wikipedia.
+  }
 
   if (data.AbstractText) {
     return {
