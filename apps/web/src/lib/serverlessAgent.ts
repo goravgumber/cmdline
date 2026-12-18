@@ -3,6 +3,7 @@ import type {
   ExecutionPlan,
   RunTaskRequest,
   StepResult,
+  StreamEvent,
   TaskExecutionRecord,
 } from "@cmdline/shared";
 
@@ -203,20 +204,25 @@ async function runTool(tool: ExecutionPlan["steps"][number]["tool"], params: Rec
   };
 }
 
-export async function runServerlessTask(input: RunTaskRequest): Promise<TaskExecutionRecord> {
+export async function runServerlessTask(
+  input: RunTaskRequest,
+  onEvent?: (event: StreamEvent) => void
+): Promise<TaskExecutionRecord> {
   const started = Date.now();
   const key = normalizeKey(input.prompt);
 
   if (input.useCache) {
     const hit = cacheStore.get(key);
     if (hit) {
-      return {
+      const cachedRecord: TaskExecutionRecord = {
         ...hit,
         id: crypto.randomUUID(),
         cache: { hit: true, tier: "memory", offline: true, normalizedKey: key },
         executionTimeMs: Date.now() - started,
         createdAt: new Date().toISOString(),
       };
+      onEvent?.({ type: "completed", message: "Served from memory cache", data: cachedRecord });
+      return cachedRecord;
     }
   }
 
@@ -224,18 +230,54 @@ export async function runServerlessTask(input: RunTaskRequest): Promise<TaskExec
     throw new Error("Offline mode enabled and no cached answer exists for this prompt.");
   }
 
+  onEvent?.({ type: "planning", message: "Planner Agent: decomposing prompt into tool steps..." });
   const plan = buildPlan(input.prompt);
+
+  onEvent?.({
+    type: "executing",
+    message: `Executor Agent: running ${plan.steps.length} step(s) (${plan.steps.map((s) => s.tool).join(", ")})...`,
+    data: plan,
+  });
+
   const stepResults: StepResult[] = await Promise.all(
     plan.steps.map(async (step) => {
       const s0 = Date.now();
       try {
         const output = await runTool(step.tool, step.params);
-        return { stepId: step.id, tool: step.tool, status: "completed", output, durationMs: Date.now() - s0, retried: false };
+        const result: StepResult = {
+          stepId: step.id,
+          tool: step.tool,
+          status: "completed",
+          output,
+          durationMs: Date.now() - s0,
+          retried: false,
+        };
+        onEvent?.({
+          type: "step_done",
+          message: `Executor Agent: ${step.tool} completed (${result.durationMs} ms)`,
+          data: result,
+        });
+        return result;
       } catch (err) {
-        return { stepId: step.id, tool: step.tool, status: "failed", error: err instanceof Error ? err.message : "Failed", durationMs: Date.now() - s0, retried: false };
+        const result: StepResult = {
+          stepId: step.id,
+          tool: step.tool,
+          status: "failed",
+          error: err instanceof Error ? err.message : "Failed",
+          durationMs: Date.now() - s0,
+          retried: false,
+        };
+        onEvent?.({
+          type: "step_done",
+          message: `Executor Agent: ${step.tool} failed (${result.error})`,
+          data: result,
+        });
+        return result;
       }
     })
   );
+
+  onEvent?.({ type: "verifying", message: "Verifier Agent: scoring confidence and validating outputs..." });
 
   const okCount = stepResults.filter((s) => s.status === "completed").length;
   const score = Math.round((okCount / stepResults.length) * 100);
