@@ -8,6 +8,7 @@ import {
   Download,
   HardDrive,
   PanelRight,
+  Plus,
   Terminal as TerminalIcon,
   Trash2,
   WifiOff,
@@ -28,7 +29,16 @@ type TranscriptItem =
   | { id: string; kind: "system"; prompt?: string; lines: string[] }
   | { id: string; kind: "run"; record: TaskExecutionRecord };
 
-const SLASH_COMMANDS = ["/help", "/offline on", "/offline off", "/cache stats", "/cache clear", "/history", "/export", "/clear"];
+const SLASH_COMMANDS = [
+  "/help",
+  "/offline on",
+  "/offline off",
+  "/cache stats",
+  "/cache clear",
+  "/history",
+  "/export",
+  "/clear",
+];
 
 function buildMarkdownExport(record: TaskExecutionRecord): string {
   const steps = record.stepResults
@@ -45,13 +55,16 @@ export function TerminalWorkspace() {
   const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
   const [runs, setRuns] = useState<TaskExecutionRecord[]>([]);
   const [selectedRun, setSelectedRun] = useState<TaskExecutionRecord | null>(null);
+  const [rawRuns, setRawRuns] = useState<Record<string, boolean>>({});
   const [cacheEntries, setCacheEntries] = useState<CachedEntrySummary[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<"trace" | "cache">("trace");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [tabs, setTabs] = useState<string[]>(["ops-shell"]);
+  const [activeTab, setActiveTab] = useState(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -67,10 +80,9 @@ export function TerminalWorkspace() {
       setRuns(hist);
       setCacheEntries(entries);
       setTranscript((prev) => {
-        if (prev.length > 0) return prev;
-        if (hist.length === 0) return prev;
+        if (prev.length > 0 || hist.length === 0) return prev;
         return hist
-          .slice(0, 3)
+          .slice(0, 2)
           .reverse()
           .map((record) => ({ id: record.id, kind: "run" as const, record }));
       });
@@ -134,7 +146,7 @@ export function TerminalWorkspace() {
         "Available commands:",
         "  /help            Show this command list",
         "  /offline on|off  Toggle offline-only cache mode",
-        "  /cache stats     Show L1 memory & persistent cache counts",
+        "  /cache stats     Show memory & persistent cache counts",
         "  /cache clear     Clear all cached responses",
         "  /history         List recent command executions",
         "  /export          Download active run as Markdown",
@@ -160,8 +172,8 @@ export function TerminalWorkspace() {
       const h = await fetchHealth();
       setHealth(h);
       appendSystem(raw, [
-        `L1 memory entries: ${h.cache.memoryEntries}`,
-        `L2 persistent entries: ${h.cache.persistentEntries}`,
+        `Memory cache entries: ${h.cache.memoryEntries}`,
+        `Persistent entries: ${h.cache.persistentEntries}`,
         `Database: ${h.database}`,
       ]);
       return true;
@@ -169,7 +181,7 @@ export function TerminalWorkspace() {
     if (cmd === "/cache clear") {
       await clearRemoteCache();
       await refreshMeta();
-      appendSystem(raw, ["Cleared L1 and persistent caches."]);
+      appendSystem(raw, ["Cleared memory and persistent caches."]);
       return true;
     }
     if (cmd === "/history") {
@@ -260,51 +272,45 @@ export function TerminalWorkspace() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-[#0a0c10] text-zinc-100">
+    <div className="flex h-screen flex-col bg-[#0c0b0a] text-[#e9e3dc]">
       {/* Window Titlebar */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#1f242d] bg-[#0e1116] px-4">
+      <header className="flex h-11 shrink-0 items-center justify-between border-b border-[#221e1b] bg-[#12100e] px-4">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
-            <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
-            <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#e06c5a]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#d9a659]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#6fb57d]" />
           </div>
-          <div className="flex items-center gap-2 font-mono text-xs text-zinc-300">
-            <TerminalIcon className="h-3.5 w-3.5 text-sky-400" />
-            <span className="font-semibold text-zinc-100">cmdline</span>
-            <span className="text-zinc-600">—</span>
-            <span className="text-zinc-500">ops-shell</span>
+          <div className="flex items-center gap-2 font-mono text-xs">
+            <TerminalIcon className="h-3.5 w-3.5 text-[#f09a7e]" />
+            <span className="font-semibold text-[#f3eee8]">cmdline</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-[11px]">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 ${
-              health?.ok
-                ? "border-[#1f242d] bg-[#141820] text-sky-300"
-                : "border-rose-500/30 bg-rose-500/10 text-rose-300"
-            }`}
-          >
+        <div className="hidden font-mono text-[11px] text-[#7c736b] md:block">
+          ops-shell — multi-agent command workspace
+        </div>
+
+        <div className="flex items-center gap-3 font-mono text-[11px]">
+          <span className="inline-flex items-center gap-1.5 text-[#cfc7be]">
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                health?.ok ? "bg-sky-400" : "bg-rose-400"
+                health?.ok ? "bg-[#f09a7e]" : "bg-rose-400"
               }`}
             />
             {health?.ok ? "api:online" : "api:offline"}
           </span>
 
-          <span className="hidden items-center gap-1 rounded border border-[#1f242d] bg-[#141820] px-2 py-0.5 text-zinc-400 sm:inline-flex">
-            <Database className="h-3 w-3 text-zinc-500" />
+          <span className="hidden items-center gap-1 text-[#9b9288] sm:inline-flex">
+            <Database className="h-3 w-3 text-[#d9a659]" />
             {health?.database === "connected" ? "mongodb" : "memory"}
           </span>
 
           <button
             type="button"
             onClick={() => setOfflineOnly((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 transition ${
-              offlineOnly
-                ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                : "border-[#1f242d] bg-[#141820] text-zinc-400 hover:text-zinc-200"
+            className={`inline-flex items-center gap-1 transition ${
+              offlineOnly ? "text-[#f09a7e]" : "text-[#9b9288] hover:text-[#e9e3dc]"
             }`}
           >
             <WifiOff className="h-3 w-3" />
@@ -314,7 +320,7 @@ export function TerminalWorkspace() {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="hidden items-center gap-1 rounded border border-[#1f242d] bg-[#141820] px-2 py-0.5 text-zinc-400 transition hover:text-zinc-200 sm:inline-flex"
+            className="hidden items-center gap-1 text-[#9b9288] transition hover:text-[#e9e3dc] sm:inline-flex"
           >
             <Command className="h-3 w-3" />K
           </button>
@@ -324,64 +330,85 @@ export function TerminalWorkspace() {
             onClick={() => setInspectorOpen((v) => !v)}
             className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 transition ${
               inspectorOpen
-                ? "border-sky-500/30 bg-sky-500/10 text-sky-300"
-                : "border-[#1f242d] bg-[#141820] text-zinc-400 hover:text-zinc-200"
+                ? "border-[#f09a7e]/40 bg-[#f09a7e]/10 text-[#f09a7e]"
+                : "border-[#2a2521] text-[#cfc7be] hover:border-[#3d3630]"
             }`}
           >
             <PanelRight className="h-3 w-3" />
-            inspector
+            Inspector
           </button>
         </div>
       </header>
+
+      {/* Tab Bar */}
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#221e1b] bg-[#0e0d0c] px-3 font-mono text-[11px]">
+        <div className="flex items-center gap-1">
+          {tabs.map((tab, idx) => (
+            <button
+              key={`${tab}-${idx}`}
+              type="button"
+              onClick={() => setActiveTab(idx)}
+              className={`border-b-2 px-3 py-1.5 transition ${
+                activeTab === idx
+                  ? "border-[#f09a7e] bg-[#161412] text-[#f3eee8]"
+                  : "border-transparent text-[#7c736b] hover:text-[#cfc7be]"
+              }`}
+            >
+              {idx + 1}: {tab}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              setTabs((t) => [...t, `session-${t.length + 1}`]);
+              setActiveTab(tabs.length);
+              setTranscript([]);
+            }}
+            title="New terminal tab"
+            className="px-2 py-1 text-[#7c736b] hover:text-[#e9e3dc]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <span className="text-[#696059]">session: active</span>
+      </div>
 
       {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1">
         {/* Terminal Viewport */}
         <main className="flex min-w-0 flex-1 flex-col">
           <div
-            className="flex-1 space-y-5 overflow-auto p-4 md:p-6"
+            className="mx-auto flex w-full max-w-5xl flex-1 flex-col space-y-6 overflow-auto px-5 py-5 md:px-8"
             onClick={() => inputRef.current?.focus()}
           >
-            {transcript.length === 0 && !running && (
-              <div className="space-y-3 rounded-lg border border-[#1f242d] bg-[#0e1116] p-4 font-mono text-xs text-zinc-400">
-                <div className="text-zinc-200">
-                  cmdline v1.0.0 — type a task or{" "}
-                  <span className="text-sky-300">/help</span> to inspect commands.
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    "Search GitHub repos for fastify",
-                    "Check weather in Jaipur",
-                    "Latest news on TypeScript",
-                  ].map((sample) => (
-                    <button
-                      key={sample}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        executePrompt(sample);
-                      }}
-                      className="rounded border border-[#252b36] bg-[#141820] px-2.5 py-1 text-zinc-300 transition hover:border-sky-500/40 hover:text-sky-300"
-                    >
-                      {sample}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <div className="flex items-center justify-between font-mono text-xs text-[#7c736b]">
+              <span>
+                Type any command below, press <span className="text-[#cfc7be]">Tab</span> to autocomplete, or click any result to inspect.
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  executePrompt("/help");
+                }}
+                className="text-[#f09a7e] hover:underline"
+              >
+                /help
+              </button>
+            </div>
 
             {transcript.map((item) => {
               if (item.kind === "system") {
                 return (
                   <div key={item.id} className="space-y-1.5 font-mono text-xs">
                     {item.prompt && (
-                      <div className="flex items-center gap-2 text-zinc-300">
-                        <span className="text-sky-400">gorav@cmdline</span>
-                        <span className="text-zinc-600">~ %</span>
+                      <div className="flex items-center gap-2 text-[#e9e3dc]">
+                        <span className="text-[#f09a7e]">gorav@cmdline</span>
+                        <span className="text-[#696059]">~ %</span>
                         <span>{item.prompt}</span>
                       </div>
                     )}
-                    <div className="space-y-0.5 pl-4 text-zinc-400">
+                    <div className="space-y-0.5 border-l-2 border-[#2a2521] pl-4 text-[#a89f96]">
                       {item.lines.map((line, i) => (
                         <div key={i} className="whitespace-pre-wrap">
                           {line}
@@ -393,50 +420,90 @@ export function TerminalWorkspace() {
               }
 
               const r = item.record;
+              const isRaw = Boolean(rawRuns[r.id]);
               return (
-                <div
-                  key={item.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedRun(r);
-                  }}
-                  className="space-y-2.5 rounded-lg border border-transparent p-2 transition hover:border-[#1f242d]"
-                >
+                <div key={item.id} className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
-                    <div className="flex items-center gap-2 text-zinc-200">
-                      <span className="text-sky-400">gorav@cmdline</span>
-                      <span className="text-zinc-600">~ %</span>
+                    <div className="flex items-center gap-2 text-[#f3eee8]">
+                      <span className="text-[#f09a7e]">gorav@cmdline</span>
+                      <span className="text-[#696059]">~ %</span>
                       <span className="font-medium">{r.prompt}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <span className="text-zinc-500">{r.executionTimeMs} ms</span>
-                      <span
-                        className={`rounded border px-1.5 py-0.5 ${
-                          r.cache.hit
-                            ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                            : "border-[#252b36] bg-[#141820] text-zinc-400"
-                        }`}
-                      >
-                        {r.cache.hit ? `cache:${r.cache.tier}` : "live"}
+                    <div className="flex items-center gap-3 text-[11px] text-[#9b9288]">
+                      <span>
+                        {r.executionTimeMs} ms ·{" "}
+                        <span className={r.cache.hit ? "text-[#f09a7e]" : ""}>
+                          {r.cache.hit ? `cache:${r.cache.tier}` : "live"}
+                        </span>
                       </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedRun(r);
+                          setInspectorTab("trace");
+                          setInspectorOpen(true);
+                        }}
+                        className="hover:text-[#e9e3dc]"
+                      >
+                        trace
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRawRuns((prev) => ({ ...prev, [r.id]: !prev[r.id] }));
+                        }}
+                        className="hover:text-[#e9e3dc]"
+                      >
+                        {isRaw ? "formatted" : "raw json"}
+                      </button>
                     </div>
                   </div>
 
-                  <div className="pl-2 md:pl-4">
-                    <RichOutput record={r} />
+                  <div className="font-mono text-[11px] text-[#7c736b]">
+                    {r.verification.summary} · confidence{" "}
+                    <span className="text-[#cfc7be]">
+                      {r.verification.confidenceScore}% ({r.verification.grade})
+                    </span>
+                  </div>
+
+                  <RichOutput record={r} rawMode={isRaw} />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#221e1b] bg-[#141210] px-3 py-2 font-mono text-[11px] text-[#9b9288]">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span>
+                        step: {r.stepResults.map((s) => `${s.tool} · ${s.status}`).join(", ")}
+                      </span>
+                      <span>
+                        confidence: <span className="text-[#e9e3dc]">{r.verification.confidenceScore}% ({r.verification.grade})</span>
+                      </span>
+                      <span>latency: {r.executionTimeMs} ms</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleExport(r);
+                      }}
+                      className="inline-flex items-center gap-1 text-[#f09a7e] hover:underline"
+                    >
+                      <Download className="h-3 w-3" />
+                      Export Markdown
+                    </button>
                   </div>
                 </div>
               );
             })}
 
             {running && (
-              <div className="space-y-1 rounded-lg border border-[#1f242d] bg-[#0e1116] p-3 font-mono text-xs text-zinc-400">
+              <div className="space-y-1 border-l-2 border-[#f09a7e]/50 pl-4 font-mono text-xs text-[#a89f96]">
                 {liveEvents.length === 0 ? (
                   <div>running pipeline...</div>
                 ) : (
                   liveEvents.map((ev, i) => (
                     <div key={i} className="flex items-center gap-2">
-                      <span className="text-sky-400">[{ev.type}]</span>
+                      <span className="text-[#f09a7e]">[{ev.type}]</span>
                       <span>{ev.message}</span>
                     </div>
                   ))
@@ -447,43 +514,64 @@ export function TerminalWorkspace() {
           </div>
 
           {/* Bottom Sticky Prompt */}
-          <div className="shrink-0 border-t border-[#1f242d] bg-[#0e1116] px-4 py-3">
-            <div className="flex items-center gap-2.5 font-mono text-xs">
-              <span className="shrink-0 text-sky-400">gorav@cmdline</span>
-              <span className="shrink-0 text-zinc-600">~ %</span>
-              <input
-                ref={inputRef}
-                type="text"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Type a command or /help (Tab to autocomplete, Ctrl+K for palette)..."
-                className="flex-1 bg-transparent text-zinc-100 placeholder-zinc-600 focus:outline-none"
-                disabled={running}
-              />
-              <button
-                type="button"
-                disabled={running || !prompt.trim()}
-                onClick={() => executePrompt(prompt)}
-                className="rounded border border-[#2a313d] bg-[#161b22] px-3 py-1 text-zinc-200 transition hover:border-sky-500/50 hover:text-sky-300 disabled:opacity-40"
-              >
-                {running ? "running..." : "run"}
-              </button>
+          <div className="shrink-0 border-t border-[#221e1b] bg-[#0e0d0c] px-5 py-3 md:px-8">
+            <div className="mx-auto max-w-5xl space-y-2">
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#696059]">
+                <span>try:</span>
+                {[
+                  "/help",
+                  "Check weather in Jaipur",
+                  "Search GitHub repos for fastify",
+                  "/clear",
+                ].map((hint) => (
+                  <button
+                    key={hint}
+                    type="button"
+                    onClick={() => executePrompt(hint)}
+                    className="text-[#8d847b] transition hover:text-[#f09a7e]"
+                  >
+                    {hint}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2.5 font-mono text-xs">
+                <span className="shrink-0 text-[#f09a7e]">gorav@cmdline</span>
+                <span className="shrink-0 text-[#696059]">~ %</span>
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Type a command or /help (Tab to autocomplete, Ctrl+K for palette)..."
+                  className="flex-1 bg-transparent text-[#f3eee8] placeholder-[#5c544d] focus:outline-none"
+                  disabled={running}
+                />
+                <button
+                  type="button"
+                  disabled={running || !prompt.trim()}
+                  onClick={() => executePrompt(prompt)}
+                  className="rounded bg-[#f09a7e] px-3 py-1 font-medium text-[#141210] transition hover:bg-[#f4ae97] disabled:opacity-40"
+                >
+                  {running ? "running..." : "run"}
+                </button>
+              </div>
             </div>
           </div>
         </main>
 
         {/* Right Collapsible Inspector */}
         {inspectorOpen && (
-          <aside className="hidden w-80 shrink-0 flex-col border-l border-[#1f242d] bg-[#0d1015] lg:flex">
-            <div className="flex border-b border-[#1f242d] font-mono text-xs">
+          <aside className="hidden w-80 shrink-0 flex-col border-l border-[#221e1b] bg-[#100e0d] lg:flex">
+            <div className="flex border-b border-[#221e1b] font-mono text-xs">
               <button
                 type="button"
                 onClick={() => setInspectorTab("trace")}
                 className={`flex-1 py-2.5 text-center transition ${
                   inspectorTab === "trace"
-                    ? "border-b-2 border-sky-400 text-zinc-100"
-                    : "text-zinc-500 hover:text-zinc-300"
+                    ? "border-b-2 border-[#f09a7e] text-[#f3eee8]"
+                    : "text-[#7c736b] hover:text-[#cfc7be]"
                 }`}
               >
                 Trace
@@ -493,8 +581,8 @@ export function TerminalWorkspace() {
                 onClick={() => setInspectorTab("cache")}
                 className={`flex-1 py-2.5 text-center transition ${
                   inspectorTab === "cache"
-                    ? "border-b-2 border-sky-400 text-zinc-100"
-                    : "text-zinc-500 hover:text-zinc-300"
+                    ? "border-b-2 border-[#f09a7e] text-[#f3eee8]"
+                    : "text-[#7c736b] hover:text-[#cfc7be]"
                 }`}
               >
                 Offline Cache ({cacheEntries.length})
@@ -506,41 +594,41 @@ export function TerminalWorkspace() {
                 {selectedRun ? (
                   <>
                     <div className="space-y-1">
-                      <div className="text-[11px] uppercase tracking-wider text-zinc-500">
+                      <div className="text-[11px] uppercase tracking-wider text-[#7c736b]">
                         Active Command
                       </div>
-                      <div className="text-zinc-200">{selectedRun.prompt}</div>
+                      <div className="text-[#e9e3dc]">{selectedRun.prompt}</div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded border border-[#1f242d] bg-[#11151c] p-2.5">
-                        <div className="text-[10px] text-zinc-500">CONFIDENCE</div>
-                        <div className="mt-0.5 text-sm text-sky-300">
+                      <div className="rounded border border-[#24201c] bg-[#141210] p-2.5">
+                        <div className="text-[10px] text-[#7c736b]">CONFIDENCE</div>
+                        <div className="mt-0.5 text-sm text-[#f09a7e]">
                           {selectedRun.verification.confidenceScore}% ({selectedRun.verification.grade})
                         </div>
                       </div>
-                      <div className="rounded border border-[#1f242d] bg-[#11151c] p-2.5">
-                        <div className="text-[10px] text-zinc-500">LATENCY</div>
-                        <div className="mt-0.5 text-sm text-zinc-200">
+                      <div className="rounded border border-[#24201c] bg-[#141210] p-2.5">
+                        <div className="text-[10px] text-[#7c736b]">LATENCY</div>
+                        <div className="mt-0.5 text-sm text-[#e9e3dc]">
                           {selectedRun.executionTimeMs} ms
                         </div>
                       </div>
                     </div>
 
                     <div className="space-y-2">
-                      <div className="text-[11px] uppercase tracking-wider text-zinc-500">
+                      <div className="text-[11px] uppercase tracking-wider text-[#7c736b]">
                         Step Breakdown
                       </div>
                       {selectedRun.stepResults.map((step) => (
                         <div
                           key={step.stepId}
-                          className="rounded border border-[#1f242d] bg-[#11151c] p-2.5"
+                          className="rounded border border-[#24201c] bg-[#141210] p-2.5"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="text-zinc-200">{step.tool}</span>
-                            <span className="text-zinc-500">{step.durationMs} ms</span>
+                            <span className="text-[#e9e3dc]">{step.tool}</span>
+                            <span className="text-[#7c736b]">{step.durationMs} ms</span>
                           </div>
-                          <div className="mt-1 text-[11px] text-zinc-400">
+                          <div className="mt-1 text-[11px] text-[#9b9288]">
                             status: {step.status}
                             {step.retried ? " (retried)" : ""}
                           </div>
@@ -551,19 +639,19 @@ export function TerminalWorkspace() {
                     <button
                       type="button"
                       onClick={() => handleExport(selectedRun)}
-                      className="mt-auto inline-flex items-center justify-center gap-1.5 rounded border border-[#252b36] bg-[#141820] px-3 py-2 text-zinc-300 transition hover:border-sky-500/40 hover:text-sky-300"
+                      className="mt-auto inline-flex items-center justify-center gap-1.5 rounded border border-[#2a2521] bg-[#161412] px-3 py-2 text-[#e9e3dc] transition hover:border-[#f09a7e]/50 hover:text-[#f09a7e]"
                     >
                       <Download className="h-3.5 w-3.5" />
                       Export Markdown
                     </button>
                   </>
                 ) : (
-                  <div className="text-zinc-500">Run a command to inspect its execution trace.</div>
+                  <div className="text-[#7c736b]">Run a command to inspect its execution trace.</div>
                 )}
               </div>
             ) : (
               <div className="flex flex-1 flex-col gap-3 overflow-auto p-4 font-mono text-xs">
-                <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <div className="flex items-center justify-between text-[11px] text-[#7c736b]">
                   <span className="inline-flex items-center gap-1">
                     <HardDrive className="h-3 w-3" />
                     Cached Prompts
@@ -574,7 +662,7 @@ export function TerminalWorkspace() {
                       await clearRemoteCache();
                       await refreshMeta();
                     }}
-                    className="inline-flex items-center gap-1 text-zinc-400 hover:text-rose-300"
+                    className="inline-flex items-center gap-1 text-[#9b9288] hover:text-rose-300"
                   >
                     <Trash2 className="h-3 w-3" />
                     clear
@@ -582,7 +670,7 @@ export function TerminalWorkspace() {
                 </div>
 
                 {cacheEntries.length === 0 ? (
-                  <div className="text-zinc-500">No cached prompts yet.</div>
+                  <div className="text-[#7c736b]">No cached prompts yet.</div>
                 ) : (
                   <div className="space-y-2">
                     {cacheEntries.map((entry) => (
@@ -590,10 +678,10 @@ export function TerminalWorkspace() {
                         key={entry.normalizedKey}
                         type="button"
                         onClick={() => executePrompt(entry.prompt)}
-                        className="w-full rounded border border-[#1f242d] bg-[#11151c] p-2.5 text-left transition hover:border-amber-500/40"
+                        className="w-full rounded border border-[#24201c] bg-[#141210] p-2.5 text-left transition hover:border-[#f09a7e]/40"
                       >
-                        <div className="truncate text-zinc-200">{entry.prompt}</div>
-                        <div className="mt-1 truncate text-[10px] text-zinc-500">
+                        <div className="truncate text-[#e9e3dc]">{entry.prompt}</div>
+                        <div className="mt-1 truncate text-[10px] text-[#7c736b]">
                           key: {entry.normalizedKey}
                         </div>
                       </button>

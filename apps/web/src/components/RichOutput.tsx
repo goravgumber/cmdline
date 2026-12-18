@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import type { StepResult, TaskExecutionRecord } from "@cmdline/shared";
-import { ExternalLink, Star } from "lucide-react";
+import { Star } from "lucide-react";
 
 interface GitHubRepo {
   name: string;
@@ -46,34 +46,29 @@ function renderStepOutput(step: StepResult) {
   if (step.tool === "github" && Array.isArray(step.output)) {
     const repos = step.output as GitHubRepo[];
     return (
-      <div className="divide-y divide-[#1f242d] rounded-md border border-[#1f242d] bg-[#0a0c10]">
+      <div className="space-y-3 border-l-2 border-[#2a2521] pl-4">
         {repos.map((repo) => (
           <div
             key={repo.name}
-            className="flex items-start justify-between gap-4 px-3 py-2.5 text-xs"
+            className="flex items-start justify-between gap-4 text-xs"
           >
             <div className="min-w-0 space-y-0.5">
               <a
                 href={repo.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 font-mono font-medium text-sky-300 hover:underline"
+                className="font-mono font-medium text-[#f09a7e] hover:underline"
               >
                 {repo.name}
-                <ExternalLink className="h-3 w-3 opacity-60" />
               </a>
               {repo.description && (
-                <p className="truncate text-zinc-400">{repo.description}</p>
+                <p className="truncate text-[#a89f96]">{repo.description}</p>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-zinc-400">
-              {repo.language && (
-                <span className="rounded bg-[#161b22] px-1.5 py-0.5 text-zinc-300">
-                  {repo.language}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 text-amber-300">
-                <Star className="h-3 w-3" />
+            <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-[#9b9288]">
+              {repo.language && <span>{repo.language}</span>}
+              <span className="inline-flex items-center gap-1 text-[#f09a7e]">
+                <Star className="h-3 w-3 fill-[#f09a7e]" />
                 {repo.stars.toLocaleString()}
               </span>
             </div>
@@ -86,22 +81,22 @@ function renderStepOutput(step: StepResult) {
   if (step.tool === "weather" && typeof step.output === "object") {
     const w = step.output as WeatherData;
     return (
-      <div className="grid grid-cols-2 gap-2 rounded-md border border-[#1f242d] bg-[#0a0c10] p-3 font-mono text-xs sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 border-l-2 border-[#2a2521] pl-4 font-mono text-xs sm:grid-cols-4">
         <div>
-          <div className="text-[11px] text-zinc-500">Location</div>
-          <div className="text-zinc-100">{w.city}</div>
+          <div className="text-[11px] text-[#7c736b]">Location</div>
+          <div className="mt-0.5 text-sm font-semibold text-[#f3eee8]">{w.city}</div>
         </div>
         <div>
-          <div className="text-[11px] text-zinc-500">Temperature</div>
-          <div className="text-sky-300">{w.temperatureC} °C</div>
+          <div className="text-[11px] text-[#7c736b]">Temperature</div>
+          <div className="mt-0.5 text-sm font-semibold text-[#f09a7e]">{w.temperatureC} °C</div>
         </div>
         <div>
-          <div className="text-[11px] text-zinc-500">Humidity</div>
-          <div className="text-zinc-200">{w.humidity}%</div>
+          <div className="text-[11px] text-[#7c736b]">Humidity</div>
+          <div className="mt-0.5 text-sm font-semibold text-[#e9e3dc]">{w.humidity}%</div>
         </div>
         <div>
-          <div className="text-[11px] text-zinc-500">Wind</div>
-          <div className="text-zinc-200">{w.windSpeedKmh} km/h</div>
+          <div className="text-[11px] text-[#7c736b]">Wind</div>
+          <div className="mt-0.5 text-sm font-semibold text-[#e9e3dc]">{w.windSpeedKmh} km/h</div>
         </div>
       </div>
     );
@@ -110,18 +105,18 @@ function renderStepOutput(step: StepResult) {
   if (step.tool === "news" && Array.isArray(step.output)) {
     const articles = step.output as NewsArticle[];
     return (
-      <div className="divide-y divide-[#1f242d] rounded-md border border-[#1f242d] bg-[#0a0c10]">
+      <div className="space-y-2 border-l-2 border-[#2a2521] pl-4">
         {articles.map((a, idx) => (
-          <div key={idx} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+          <div key={idx} className="flex items-center justify-between gap-3 text-xs">
             <a
               href={a.url}
               target="_blank"
               rel="noreferrer"
-              className="truncate font-medium text-zinc-200 hover:text-sky-300"
+              className="truncate font-medium text-[#e9e3dc] hover:text-[#f09a7e]"
             >
               {a.title}
             </a>
-            <span className="shrink-0 font-mono text-[11px] text-zinc-500">
+            <span className="shrink-0 font-mono text-[11px] text-[#7c736b]">
               {a.source}
             </span>
           </div>
@@ -133,9 +128,9 @@ function renderStepOutput(step: StepResult) {
   if (step.tool === "web_search" && typeof step.output === "object") {
     const s = step.output as WebSearchData;
     return (
-      <div className="space-y-2 rounded-md border border-[#1f242d] bg-[#0a0c10] p-3 text-xs">
-        <div className="font-mono font-medium text-sky-300">{s.heading}</div>
-        <p className="leading-relaxed text-zinc-300">{s.abstract}</p>
+      <div className="space-y-2 border-l-2 border-[#2a2521] pl-4 text-xs">
+        <div className="font-mono font-medium text-[#f09a7e]">{s.heading}</div>
+        <p className="leading-relaxed text-[#cfc7be]">{s.abstract}</p>
         {s.relatedTopics?.length > 0 && (
           <div className="space-y-1 pt-1">
             {s.relatedTopics.map((t, i) => (
@@ -144,7 +139,7 @@ function renderStepOutput(step: StepResult) {
                 href={t.url}
                 target="_blank"
                 rel="noreferrer"
-                className="block truncate font-mono text-[11px] text-zinc-400 hover:text-sky-300"
+                className="block truncate font-mono text-[11px] text-[#8d847b] hover:text-[#f09a7e]"
               >
                 - {t.text}
               </a>
@@ -156,41 +151,32 @@ function renderStepOutput(step: StepResult) {
   }
 
   return (
-    <pre className="overflow-auto rounded-md border border-[#1f242d] bg-[#0a0c10] p-3 font-mono text-xs text-zinc-300">
+    <pre className="overflow-auto border-l-2 border-[#2a2521] pl-4 font-mono text-xs text-[#cfc7be]">
       {JSON.stringify(step.output, null, 2)}
     </pre>
   );
 }
 
-export function RichOutput({ record }: { record: TaskExecutionRecord }) {
-  const [rawMode, setRawMode] = useState(false);
+export function RichOutput({
+  record,
+  rawMode,
+}: {
+  record: TaskExecutionRecord;
+  rawMode: boolean;
+}) {
+  if (rawMode) {
+    return (
+      <pre className="max-h-80 overflow-auto rounded-md border border-[#24201c] bg-[#12100e] p-3 font-mono text-xs text-[#cfc7be]">
+        {record.answer}
+      </pre>
+    );
+  }
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
-        <span>
-          {record.verification.summary} · confidence {record.verification.confidenceScore}% ({record.verification.grade})
-        </span>
-        <button
-          type="button"
-          onClick={() => setRawMode((v) => !v)}
-          className="rounded border border-[#1f242d] px-2 py-0.5 text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
-        >
-          {rawMode ? "formatted" : "raw json"}
-        </button>
-      </div>
-
-      {rawMode ? (
-        <pre className="max-h-80 overflow-auto rounded-md border border-[#1f242d] bg-[#0a0c10] p-3 font-mono text-xs text-zinc-300">
-          {record.answer}
-        </pre>
-      ) : (
-        <div className="space-y-2">
-          {record.stepResults.map((step) => (
-            <div key={step.stepId}>{renderStepOutput(step)}</div>
-          ))}
-        </div>
-      )}
+    <div className="space-y-3">
+      {record.stepResults.map((step) => (
+        <div key={step.stepId}>{renderStepOutput(step)}</div>
+      ))}
     </div>
   );
 }
