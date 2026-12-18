@@ -6,6 +6,7 @@ A command-driven AI operations workspace built with Next.js, Express, TypeScript
 
 ## Why cmdline
 
+- **Terminal-first workspace**: Interactive shell transcript (`gorav@cmdline ~ %`), built-in slash commands (`/help`, `/offline on|off`, `/cache stats|clear`, `/history`, `/export`, `/clear`), `Tab` autocomplete, `Ctrl+K` command palette, and structured output renderers with raw JSON toggle.
 - **Multi-agent pipeline**: Separates task planning (`planner`), parallel tool execution (`executor`), and confidence scoring (`verifier`) into clear, testable TypeScript modules.
 - **Offline-first caching**: Combines an in-memory LRU cache (L1) with persistent MongoDB storage (L2) so repeated queries return in under a millisecond without hitting external APIs or LLMs.
 - **Live SSE streaming**: Streams execution progress (`planning -> executing -> step_done -> verifying -> completed`) directly to the terminal UI.
