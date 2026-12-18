@@ -29,5 +29,8 @@ Returns recent `TaskRun` records ordered by newest first (max 50).
 ### `GET /cache/stats`
 Returns `{ "memoryEntries": number, "persistentEntries": number }`.
 
+### `GET /cache/entries?limit=20`
+Returns cached prompt keys and metadata (`normalizedKey`, `prompt`, `hitCount`, `createdAt`) for offline inspection.
+
 ### `DELETE /cache`
 Clears both the L1 LRU memory cache and L2 MongoDB `CacheEntry` collection.
