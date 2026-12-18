@@ -7,8 +7,8 @@
 }
 
 body {
-  background-color: #0a0c10;
-  color: #e4e4e7;
+  background-color: #0c0b0a;
+  color: #e9e3dc;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
@@ -22,10 +22,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1f242d;
+  background: #26221e;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #2e3542;
+  background: #38322c;
 }
