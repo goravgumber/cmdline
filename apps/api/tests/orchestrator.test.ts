@@ -73,4 +73,15 @@ describe("cmdline API and offline cache", () => {
     const statsAfter = await request(app).get("/api/cache/stats");
     expect(statsAfter.body.memoryEntries).toBe(0);
   });
+
+  it("lists cached entries via GET /api/cache/entries", async () => {
+    vi.spyOn(registry, "executeTool").mockResolvedValue({ note: "cached-item" });
+
+    await request(app).post("/api/tasks").send({ prompt: "Check weather in Jaipur" });
+    const res = await request(app).get("/api/cache/entries");
+
+    expect(res.status).toBe(200);
+    expect(res.body.entries).toHaveLength(1);
+    expect(res.body.entries[0].normalizedKey).toBe("check weather in jaipur");
+  });
 });

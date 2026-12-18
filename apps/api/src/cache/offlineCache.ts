@@ -102,6 +102,33 @@ export class OfflineCacheService {
       persistentEntries,
     };
   }
+
+  async listEntries(limit = 20): Promise<Array<{ normalizedKey: string; prompt: string; hitCount: number; createdAt: string }>> {
+    if (isDatabaseConnected()) {
+      const docs = await CacheEntry.find({ expiresAt: { $gt: new Date() } })
+        .sort({ updatedAt: -1 })
+        .limit(limit)
+        .select("normalizedKey prompt hitCount createdAt")
+        .lean();
+
+      return docs.map((d) => ({
+        normalizedKey: d.normalizedKey,
+        prompt: d.prompt,
+        hitCount: d.hitCount ?? 0,
+        createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : new Date().toISOString(),
+      }));
+    }
+
+    return Array.from(this.fallbackStore.entries())
+      .slice(-limit)
+      .reverse()
+      .map(([normalizedKey, rec]) => ({
+        normalizedKey,
+        prompt: rec.prompt,
+        hitCount: 0,
+        createdAt: rec.createdAt,
+      }));
+  }
 }
 
 export const offlineCache = new OfflineCacheService();
