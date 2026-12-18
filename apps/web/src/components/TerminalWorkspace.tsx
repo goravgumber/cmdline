@@ -12,6 +12,7 @@ import {
   Terminal as TerminalIcon,
   Trash2,
   WifiOff,
+  X,
 } from "lucide-react";
 import {
   clearRemoteCache,
@@ -22,12 +23,19 @@ import {
   type CachedEntrySummary,
   type HealthResponse,
 } from "@/lib/api";
+import {
+  clearBrowserCache,
+  createDefaultSession,
+  getBrowserCachedRecord,
+  listBrowserCacheEntries,
+  loadSession,
+  saveSession,
+  setBrowserCachedRecord,
+  type PersistedSession,
+  type TranscriptItem,
+} from "@/lib/sessionStore";
 import { CommandPalette } from "@/components/CommandPalette";
 import { RichOutput } from "@/components/RichOutput";
-
-type TranscriptItem =
-  | { id: string; kind: "system"; prompt?: string; lines: string[] }
-  | { id: string; kind: "run"; record: TaskExecutionRecord };
 
 const SLASH_COMMANDS = [
   "/help",
@@ -48,53 +56,73 @@ function buildMarkdownExport(record: TaskExecutionRecord): string {
 }
 
 export function TerminalWorkspace() {
+  const [session, setSession] = useState<PersistedSession>(createDefaultSession);
+  const [hydrated, setHydrated] = useState(false);
   const [prompt, setPrompt] = useState("");
-  const [offlineOnly, setOfflineOnly] = useState(false);
   const [running, setRunning] = useState(false);
   const [liveEvents, setLiveEvents] = useState<StreamEvent[]>([]);
-  const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
   const [runs, setRuns] = useState<TaskExecutionRecord[]>([]);
   const [selectedRun, setSelectedRun] = useState<TaskExecutionRecord | null>(null);
   const [rawRuns, setRawRuns] = useState<Record<string, boolean>>({});
   const [cacheEntries, setCacheEntries] = useState<CachedEntrySummary[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<"trace" | "cache">("trace");
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [tabs, setTabs] = useState<string[]>(["ops-shell"]);
-  const [activeTab, setActiveTab] = useState(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  const activeTab = session.tabs[session.activeTabIndex] ?? session.tabs[0];
+  const transcript = activeTab.scrollback;
+  const cmdHistory = activeTab.cmdHistory;
+
   const refreshMeta = useCallback(async () => {
     try {
-      const [h, hist, entries] = await Promise.all([
+      const [h, hist, remoteEntries] = await Promise.all([
         fetchHealth(),
         fetchHistory(15),
         fetchCacheEntries(20),
       ]);
       setHealth(h);
       setRuns(hist);
-      setCacheEntries(entries);
-      setTranscript((prev) => {
-        if (prev.length > 0 || hist.length === 0) return prev;
-        return hist
-          .slice(0, 2)
-          .reverse()
-          .map((record) => ({ id: record.id, kind: "run" as const, record }));
-      });
+
+      const localEntries = listBrowserCacheEntries();
+      const merged = new Map<string, CachedEntrySummary>();
+      for (const e of [...localEntries, ...remoteEntries]) {
+        if (!merged.has(e.normalizedKey)) merged.set(e.normalizedKey, e);
+      }
+      setCacheEntries(Array.from(merged.values()));
       setSelectedRun((prev) => prev ?? hist[0] ?? null);
     } catch {
       setHealth(null);
+      setCacheEntries(listBrowserCacheEntries());
     }
   }, []);
 
   useEffect(() => {
+    const restored = loadSession();
+    setSession(restored);
+    setHydrated(true);
+
+    const active = restored.tabs[restored.activeTabIndex];
+    const lastRun = active?.scrollback
+      .slice()
+      .reverse()
+      .find((item): item is Extract<TranscriptItem, { kind: "run" }> => item.kind === "run");
+    if (lastRun) {
+      setSelectedRun(lastRun.record);
+    }
+
     refreshMeta();
   }, [refreshMeta]);
+
+  useEffect(() => {
+    if (hydrated) {
+      saveSession(session);
+    }
+  }, [session, hydrated]);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -103,7 +131,12 @@ export function TerminalWorkspace() {
         setPaletteOpen((v) => !v);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
         e.preventDefault();
-        setTranscript([]);
+        setSession((prev) => ({
+          ...prev,
+          tabs: prev.tabs.map((t, i) =>
+            i === prev.activeTabIndex ? { ...t, scrollback: [] } : t
+          ),
+        }));
       }
     };
     window.addEventListener("keydown", onGlobalKey);
@@ -114,11 +147,28 @@ export function TerminalWorkspace() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [transcript, liveEvents]);
 
-  const appendSystem = (promptText: string | undefined, lines: string[]) => {
-    setTranscript((prev) => [
+  const appendToActiveTab = (item: TranscriptItem, commandText?: string) => {
+    setSession((prev) => ({
       ...prev,
+      tabs: prev.tabs.map((tab, idx) =>
+        idx === prev.activeTabIndex
+          ? {
+              ...tab,
+              scrollback: [...tab.scrollback, item],
+              cmdHistory: commandText
+                ? [commandText, ...tab.cmdHistory.filter((c) => c !== commandText)]
+                : tab.cmdHistory,
+            }
+          : tab
+      ),
+    }));
+  };
+
+  const appendSystem = (promptText: string | undefined, lines: string[]) => {
+    appendToActiveTab(
       { id: `${Date.now()}-${Math.random()}`, kind: "system", prompt: promptText, lines },
-    ]);
+      promptText
+    );
   };
 
   const handleExport = (record: TaskExecutionRecord | null) => {
@@ -150,45 +200,53 @@ export function TerminalWorkspace() {
         "  /cache clear     Clear all cached responses",
         "  /history         List recent command executions",
         "  /export          Download active run as Markdown",
-        "  /clear           Clear terminal output (Ctrl+L)",
+        "  /clear           Clear current tab scrollback (Ctrl+L)",
       ]);
       return true;
     }
     if (cmd === "/clear") {
-      setTranscript([]);
+      setSession((prev) => ({
+        ...prev,
+        tabs: prev.tabs.map((t, i) =>
+          i === prev.activeTabIndex ? { ...t, scrollback: [] } : t
+        ),
+      }));
       return true;
     }
     if (cmd === "/offline on") {
-      setOfflineOnly(true);
+      setSession((prev) => ({ ...prev, offlineOnly: true }));
       appendSystem(raw, ["Offline-only mode enabled. Only cached prompts will execute."]);
       return true;
     }
     if (cmd === "/offline off") {
-      setOfflineOnly(false);
+      setSession((prev) => ({ ...prev, offlineOnly: false }));
       appendSystem(raw, ["Offline-only mode disabled. Live tool execution enabled."]);
       return true;
     }
     if (cmd === "/cache stats") {
-      const h = await fetchHealth();
-      setHealth(h);
+      const localCount = listBrowserCacheEntries().length;
+      const h = await fetchHealth().catch(() => null);
+      if (h) setHealth(h);
       appendSystem(raw, [
-        `Memory cache entries: ${h.cache.memoryEntries}`,
-        `Persistent entries: ${h.cache.persistentEntries}`,
-        `Database: ${h.database}`,
+        `Browser offline cache: ${localCount}`,
+        `Server memory cache: ${h?.cache.memoryEntries ?? 0}`,
+        `Server persistent cache: ${h?.cache.persistentEntries ?? 0}`,
+        `Database: ${h?.database ?? "offline"}`,
       ]);
       return true;
     }
     if (cmd === "/cache clear") {
-      await clearRemoteCache();
+      clearBrowserCache();
+      await clearRemoteCache().catch(() => null);
       await refreshMeta();
-      appendSystem(raw, ["Cleared memory and persistent caches."]);
+      appendSystem(raw, ["Cleared browser, memory, and persistent caches."]);
       return true;
     }
     if (cmd === "/history") {
       const lines =
-        runs.length === 0
-          ? ["No executions recorded yet."]
-          : runs.slice(0, 8).map((r, i) => `${i + 1}. ${r.prompt} (${r.executionTimeMs} ms, ${r.cache.hit ? "cache" : "live"})`);
+        cmdHistory.length === 0
+          ? ["No commands in this tab yet."]
+          : cmdHistory.slice(0, 10).map((c, i) => `${i + 1}. ${c}`);
       appendSystem(raw, lines);
       return true;
     }
@@ -205,11 +263,19 @@ export function TerminalWorkspace() {
     const trimmed = text.trim();
     if (!trimmed || running) return;
 
-    setCmdHistory((prev) => [trimmed, ...prev.slice(0, 29)]);
     setHistoryIdx(-1);
     setPrompt("");
 
     if (await handleSlashCommand(trimmed)) {
+      return;
+    }
+
+    // Check browser L0 offline cache first so cached answers survive serverless cold starts & refreshes
+    const browserHit = getBrowserCachedRecord(trimmed);
+    if (browserHit) {
+      appendToActiveTab({ id: `${Date.now()}-${Math.random()}`, kind: "run", record: browserHit }, trimmed);
+      setSelectedRun(browserHit);
+      inputRef.current?.focus();
       return;
     }
 
@@ -221,7 +287,7 @@ export function TerminalWorkspace() {
         {
           prompt: trimmed,
           useCache: true,
-          offlineOnly,
+          offlineOnly: session.offlineOnly,
           parallel: true,
         },
         (event) => {
@@ -229,7 +295,8 @@ export function TerminalWorkspace() {
         }
       );
 
-      setTranscript((prev) => [...prev, { id: record.id, kind: "run", record }]);
+      setBrowserCachedRecord(trimmed, record);
+      appendToActiveTab({ id: record.id, kind: "run", record }, trimmed);
       setRuns((prev) => [record, ...prev]);
       setSelectedRun(record);
       await refreshMeta();
@@ -271,6 +338,29 @@ export function TerminalWorkspace() {
     }
   };
 
+  const addTab = () => {
+    setSession((prev) => {
+      const nextNum = prev.tabs.length + 1;
+      return {
+        ...prev,
+        tabs: [
+          ...prev.tabs,
+          { id: `tab-${Date.now()}`, title: `session-${nextNum}`, scrollback: [], cmdHistory: [] },
+        ],
+        activeTabIndex: prev.tabs.length,
+      };
+    });
+  };
+
+  const closeTab = (idx: number) => {
+    setSession((prev) => {
+      if (prev.tabs.length <= 1) return prev;
+      const nextTabs = prev.tabs.filter((_, i) => i !== idx);
+      const nextIdx = Math.min(prev.activeTabIndex, nextTabs.length - 1);
+      return { ...prev, tabs: nextTabs, activeTabIndex: nextIdx };
+    });
+  };
+
   return (
     <div className="flex h-screen flex-col bg-[#0c0b0a] text-[#e9e3dc]">
       {/* Window Titlebar */}
@@ -308,13 +398,13 @@ export function TerminalWorkspace() {
 
           <button
             type="button"
-            onClick={() => setOfflineOnly((v) => !v)}
+            onClick={() => setSession((prev) => ({ ...prev, offlineOnly: !prev.offlineOnly }))}
             className={`inline-flex items-center gap-1 transition ${
-              offlineOnly ? "text-[#f09a7e]" : "text-[#9b9288] hover:text-[#e9e3dc]"
+              session.offlineOnly ? "text-[#f09a7e]" : "text-[#9b9288] hover:text-[#e9e3dc]"
             }`}
           >
             <WifiOff className="h-3 w-3" />
-            {offlineOnly ? "offline:on" : "offline:off"}
+            {session.offlineOnly ? "offline:on" : "offline:off"}
           </button>
 
           <button
@@ -342,40 +432,49 @@ export function TerminalWorkspace() {
 
       {/* Tab Bar */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#221e1b] bg-[#0e0d0c] px-3 font-mono text-[11px]">
-        <div className="flex items-center gap-1">
-          {tabs.map((tab, idx) => (
-            <button
-              key={`${tab}-${idx}`}
-              type="button"
-              onClick={() => setActiveTab(idx)}
-              className={`border-b-2 px-3 py-1.5 transition ${
-                activeTab === idx
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {session.tabs.map((tab, idx) => (
+            <div
+              key={tab.id}
+              className={`flex items-center gap-2 border-b-2 px-3 py-1.5 transition ${
+                session.activeTabIndex === idx
                   ? "border-[#f09a7e] bg-[#161412] text-[#f3eee8]"
                   : "border-transparent text-[#7c736b] hover:text-[#cfc7be]"
               }`}
             >
-              {idx + 1}: {tab}
-            </button>
+              <button
+                type="button"
+                onClick={() => setSession((prev) => ({ ...prev, activeTabIndex: idx }))}
+              >
+                {idx + 1}: {tab.title}
+              </button>
+              {session.tabs.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => closeTab(idx)}
+                  className="text-[#696059] hover:text-[#f09a7e]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           ))}
           <button
             type="button"
-            onClick={() => {
-              setTabs((t) => [...t, `session-${t.length + 1}`]);
-              setActiveTab(tabs.length);
-              setTranscript([]);
-            }}
+            onClick={addTab}
             title="New terminal tab"
             className="px-2 py-1 text-[#7c736b] hover:text-[#e9e3dc]"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
         </div>
-        <span className="text-[#696059]">session: active</span>
+        <span className="hidden text-[#696059] sm:inline">
+          session: persisted · scrollback: {transcript.length}
+        </span>
       </div>
 
       {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1">
-        {/* Terminal Viewport */}
         <main className="flex min-w-0 flex-1 flex-col">
           <div
             className="mx-auto flex w-full max-w-5xl flex-1 flex-col space-y-6 overflow-auto px-5 py-5 md:px-8"
@@ -659,7 +758,8 @@ export function TerminalWorkspace() {
                   <button
                     type="button"
                     onClick={async () => {
-                      await clearRemoteCache();
+                      clearBrowserCache();
+                      await clearRemoteCache().catch(() => null);
                       await refreshMeta();
                     }}
                     className="inline-flex items-center gap-1 text-[#9b9288] hover:text-rose-300"
