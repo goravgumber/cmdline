@@ -15,9 +15,10 @@ export async function POST(request: Request) {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
       };
       try {
-        send({ type: "planning", message: "Analyzing prompt and selecting tools..." });
-        const record = await runServerlessTask(parsed.data);
-        send({ type: "completed", message: record.cache.hit ? "Served from cache" : "Task completed", data: record });
+        const record = await runServerlessTask(parsed.data, (event) => send(event));
+        if (!record.cache.hit) {
+          send({ type: "completed", message: "Pipeline completed", data: record });
+        }
       } catch (err) {
         send({ type: "error", message: err instanceof Error ? err.message : "Execution failed" });
       } finally {
