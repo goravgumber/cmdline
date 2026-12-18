@@ -7,12 +7,11 @@
 }
 
 body {
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: #0a0c10;
+  color: #e4e4e7;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-/* Subtle scrollbar for terminal logs */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -23,10 +22,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: #1f242d;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: #2e3542;
 }

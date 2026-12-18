@@ -83,6 +83,16 @@ tasksRouter.get("/cache/stats", async (_req, res, next) => {
   }
 });
 
+tasksRouter.get("/cache/entries", async (req, res, next) => {
+  try {
+    const limit = Math.min(Number(req.query.limit ?? 20), 50);
+    const entries = await offlineCache.listEntries(limit);
+    res.json({ entries });
+  } catch (err) {
+    next(err);
+  }
+});
+
 tasksRouter.delete("/cache", async (_req, res, next) => {
   try {
     const result = await offlineCache.clear();
